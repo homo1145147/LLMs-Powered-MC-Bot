@@ -1,5 +1,0 @@
-# 客户端 mods/ 需要的关键 mod（服务端无需安装）
-mcpfabric-1.5.0+26.2.jar      # 对应你的 MC 版本；各版本有独立 jar，见 Modrinth / GitHub Releases
-fabric-api-0.161.x+26.2.jar   # 对应 MC 26.2 的 Fabric API
-
-# 其它客户端 mod 随意；不要同时装 core_companion 之类会和 Baritone/其它 mixin 冲突的模组。

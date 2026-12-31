@@ -1,5 +1,0 @@
-{
-  "baseUrl": "https://api.deepseek.com",
-  "model": "deepseek-flash",
-  "apiKey": "sk-在这里填你自己的DeepSeekKey"
-}
