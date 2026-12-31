@@ -1,6 +1,6 @@
 # bot1 — 让 AI 通过 MCP 在 Minecraft 里当玩家
 
-> 一个运行在本机的 Minecraft AI 代理：监听游戏聊天 → DeepSeek 通过 **MCP** 调用游戏工具（观察 / 移动 / 挖掘 / 放置 / 开箱 / 合成 / 发指令）→ 用一句话把结果发回公屏。
+> 一个运行在本机的 Minecraft AI 代理：监听游戏聊天 → 通过API接入的OpenAI兼容LLM 通过 **MCP** 调用游戏工具（观察 / 移动 / 挖掘 / 放置 / 开箱 / 合成 / 发指令）→ 用一句话把结果发回公屏。
 
 在 Minecraft Java **26.2 + Fabric 0.20.1** 上实测通过（理论上适用于 mcpfabric 支持的 1.21.1+ 各版本，需对应版本的 jar 与客户端环境）。
 
@@ -9,7 +9,7 @@
 ## ✨ 特性
 
 - **聊天即入口**：公屏或私聊里出现触发词 `bot1` 即响应，无需额外界面
-- **真·MCP 工具调用**：基于 [`mcpfabric`](https://modrinth.com/mod/mcpfabric)（客户端 mod + `mcpfabric-mcp-server`），模型可调用 40+ 个游戏工具
+- **MCP 工具调用**：基于 [`mcpfabric`](https://modrinth.com/mod/mcpfabric)（客户端 mod + `mcpfabric-mcp-server`），模型可调用 40+ 个游戏工具
 - **只装客户端**：mod 放客户端 `mods/` 即可，**服务器不用装任何东西**（远程服务器上仅服务端管理类工具不可用）
 - **分级权限**：主人（`OWNER`）可让它做任何事；其他玩家只能触发 ≤20 字闲聊，**不给任何工具**
 - **主人专属动作**：移动、挖放、攻击、容器、合成等交互只认主人消息
@@ -57,7 +57,6 @@ DeepSeek API（https://api.deepseek.com）
 | MCP 服务端 | `mcpfabric-mcp-server`（首次 `npx -y mcpfabric-mcp-server` 联网缓存即可） |
 | 模型 API | DeepSeek（或其他 OpenAI 兼容接口），需 API Key |
 
-> 本仓库不包含任何 API Key、token、账号或服务器信息；`llm_config.json`、日志、运行时文件均已在 `.gitignore` 中忽略。
 
 ---
 
@@ -93,12 +92,12 @@ DeepSeek API（https://api.deepseek.com）
 | 说法 | 代理会做什么 |
 |---|---|
 | `bot1 在吗` / `bot1 状态` / `bot1 周围` / `bot1 背包` | 调工具查询后回答 |
-| `bot1 来 789 104 123342` | `navigate_to` 寻路（远了自动拆段） |
+| `bot1 来 123 123 123` | `navigate_to` 寻路（路程较远时自动拆段） |
 | `bot1 去别的箱子找找那本书` | 找箱子 → 开箱 → 取物，找不到如实汇报 |
 | `bot1 把快捷栏里的骨头和剑丢出来` | 切换槽位 + 丢弃 |
 | `bot1 把这些胡萝卜收了，再补种回去` | 破坏 + 切换种子 + 放置 |
 | `bot1 把金锭全部做成金块` | 查配方 + `craft_item` |
-| `bot1 用 /tpa YourMainAccount 向我发起传送` | `send_chat` 发 `/` 指令（以玩家身份执行） |
+| `bot1 用 /tpa <playerName> 向我发起传送` | `send_chat` 发 `/` 指令（以玩家身份执行） |
 | `bot1 跟大家打个招呼吧` | 纯聊天，≤60 字口语回复 |
 
 - 私聊 `/msg <小号> bot1 ...` 也会触发，并自动用 `/msg` 回你
