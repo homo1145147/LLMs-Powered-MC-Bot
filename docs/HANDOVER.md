@@ -1,4 +1,4 @@
-# bot1 代理交接文档
+# bot 代理交接文档
 
 > 版本：2026-12-31 · 适用：Minecraft Java 26.2 + Fabric 0.20.1（Windows）
 
@@ -8,7 +8,7 @@
 
 一套让外部 AI（DeepSeek API）通过 **MCP** 接管 Minecraft 玩家账号 `YourBotAccount`（小号）的代理程序：
 
-- 守望游戏公屏/私聊，出现触发词 **`bot1`**（不区分大小写）就响应；
+- 守望游戏公屏/私聊，公屏消息里叫到小号账号名 **`SELF`**（唤醒词，不区分大小写）或收到发给小号的私聊就响应；
 - 主人 `YourMainAccount` 发话：走 Agent 循环——模型可调用 40+ 个游戏工具（观察/移动/交互/合成/容器/发指令），最多 40 轮工具调用、200 秒，做完再用一句话汇报；
 - 其他玩家发话：只做纯聊天回复（≤20 字），不给任何工具、不答应办事、不泄露主人信息；
 - 回话以 `YourBotAccount: ...` 发到公屏（私聊触发则用 `/msg` 回复）。
@@ -18,7 +18,7 @@
 ## 2. 架构与数据流
 
 ```
-玩家 YourMainAccount 在游戏公屏/私聊发: "bot1 帮我找本书"
+玩家 YourMainAccount 在游戏公屏/私聊发: "YourBotAccount 帮我找本书"
         │  (Minecraft 服务器广播)
         ▼
 小号客户端 YourBotAccount（Fabric 26.2，装了 mcpfabric 模组）
@@ -27,8 +27,8 @@
 mcpfabric-mcp-server（Node，MCP stdio 子进程，146 个工具，代理按白名单放行 41 个）
         ▲  tools/call（JSON-RPC over stdio）
         │
-bot1_agent.mjs（常驻 Node 脚本，本包核心）
-   ├─ 每 1.5s 调桥接 chat.getRecent 监听聊天，识别触发词/发送者
+bot_agent.mjs（常驻 Node 脚本，本包核心）
+   ├─ 每 1.5s 调桥接 chat.getRecent 监听聊天，识别唤醒词（小号账号名 SELF）/发送者
    ├─ 调 DeepSeek API（OpenAI 兼容 /chat/completions，function calling）
    └─ 用桥接 chat.send 把最终回复/指令发回游戏
         ▲  HTTPS
@@ -36,7 +36,7 @@ bot1_agent.mjs（常驻 Node 脚本，本包核心）
 DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭思考模式）
 ```
 
-关键点：**世界交互（读状态、移动、挖放、开箱、合成、发指令）由 DeepSeek 经 MCP 工具完成**；`bot1_agent.mjs` 只负责触发、编排工具循环、发最终回复。
+关键点：**世界交互（读状态、移动、挖放、开箱、合成、发指令）由 DeepSeek 经 MCP 工具完成**；`bot_agent.mjs` 只负责触发、编排工具循环、发最终回复。
 
 ---
 
@@ -64,21 +64,22 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
 | 文件 | 说明 |
 |---|---|
 | `交接文档.md` | 本文件 |
-| `bot1_agent.mjs` | **代理主程序**（守望聊天 + DeepSeek 工具循环 + 回话），约 22 KB |
-| `start_bot1.bat` | **一键启动入口**（菜单：启动/停止/日志/自检/状态；GBK 编码，双击即用） |
+| `bot_agent.mjs` | **代理主程序**（守望聊天 + DeepSeek 工具循环 + 回话），约 22 KB |
+| `start_bot.bat` | **一键启动入口**（菜单：启动/停止/日志/自检/状态；GBK 编码，双击即用） |
 | `llm_config.example.json` | DeepSeek 配置模板（**真实 key 未打进包**，需自己填） |
 | `mc-bridge.mjs` | 调试小工具：直接调桥接 RPC，例如 `node mc-bridge.mjs info.status` |
 | `select_mc.mjs` | 启动前/运行中选择或切换要桥接的 MC 进程；检查实例 `mods\` 是否装了 mcpfabric 模组，没装则**拒绝搭建桥接**并提示安装（不自动拷贝/不分发模组） |
+| `bot_ids.mjs` | 读取/校验/写入 `bot_agent.mjs` 的 `OWNER` / `SELF`（`get` / `check` / `set <OWNER> <SELF>`；空值或 `YourMainAccount`、`YourBotAccount` 等占位符视为未填写），供 `start_bot.bat` 首次配置与菜单 7 调用 |
 | `参考配置/mcpfabric.config.json` | 小号实例的模组配置参考（token 等已脱敏） |
 | `参考配置/mods-清单.txt` | 小号实例相关 mod 版本清单 |
 
-运行时代文件（**不在包内**，自动生成在工作目录）：`llm_config.json`（含 API key，注意保密）、`bot1_target.json`（当前桥接目标：pid / user / gameDir / updatedAt，由 `select_mc.mjs` 写入）、`bot1_agent.log`（触发/工具调用/回复日志）、`bot1_agent_state.json`（已处理聊天 id）、`bot1_agent.pid`（单实例锁）。
+运行时代文件（**不在包内**，自动生成在工作目录）：`llm_config.json`（含 API key，注意保密）、`bot_target.json`（当前桥接目标：pid / user / gameDir / updatedAt，由 `select_mc.mjs` 写入）、`bot_agent.log`（触发/工具调用/回复日志）、`bot_agent_state.json`（已处理聊天 id）、`bot_agent.pid`（单实例锁）。
 
 ---
 
 ## 5. 快速上手（换机器 / 交给别人）
 
-1. 解压本包到任意**不含中文/空格**的目录（如 `D:\bot1\`），不要直接放在压缩包里运行。
+1. 解压本包到任意**不含中文/空格**的目录（如 `D:\bot\`），不要直接放在压缩包里运行。
 2. 复制 `llm_config.example.json` 为 `llm_config.json`，填入自己的 DeepSeek key（见 §7.1）。
 3. 准备 Minecraft 端：
    - 安装 MC 26.2 + Fabric Loader ≥0.19.5 + Java 25；
@@ -86,46 +87,50 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
    - 首次启动游戏后生成 `config/mcpfabric.config.json`，按 §7.2 改好（`enableCommands:true`、`enableWorldWrite:false` 等）；
    - 在 `options.txt` 里设 `pauseOnLostFocus:false`（**必须**，见 §9 坑 1）；
    - 登录小号进服务器（VeloAuth 需 `/login <密码>`）。
-4. 首次需联网执行一次 `npx -y mcpfabric-mcp-server` 把 MCP 服务端缓存到本机（`bot1_agent.mjs` 会自动在 `%LOCALAPPDATA%\npm-cache\_npx\*\node_modules\mcpfabric-mcp-server\dist\index.js` 里找入口；也可手动把 `node_modules` 放到 `runtime/mcp/` 下实现离线）。
-5. 双击 `start_bot1.bat` → 选 **1**（先自动搜索并选择 MC 进程：无进程时提示输入版本文件夹、多进程时列出 userName/pid 让你选；若实例 `mods\` 没装 mcpfabric 会拒绝搭建桥接并提示去安装）→ 启动（窗口开着 = 代理在跑，实时打印日志）。运行中可用菜单 **6** 不关代理切换桥接的游戏进程。
-6. 游戏里用主人账号发：`bot1 在吗`，2 秒内应看到 `YourBotAccount: ...` 回复。
+4. 首次需联网执行一次 `npx -y mcpfabric-mcp-server` 把 MCP 服务端缓存到本机（`bot_agent.mjs` 会自动在 `%LOCALAPPDATA%\npm-cache\_npx\*\node_modules\mcpfabric-mcp-server\dist\index.js` 里找入口；也可手动把 `node_modules` 放到 `runtime/mcp/` 下实现离线）。
+5. 双击 `start_bot.bat` → 若 `OWNER` / `SELF` 还未填写（空字符串或占位符）会先要求输入这两个账号 → 菜单选 **1**（先自动搜索并选择 MC 进程：无进程时提示输入版本文件夹、多进程时列出 userName/pid 让你选；若实例 `mods\` 没装 mcpfabric 会拒绝搭建桥接并提示去安装）→ 启动（窗口开着 = 代理在跑，实时打印日志）。运行中可用菜单 **6** 不关代理切换桥接的游戏进程，菜单 **7**（或 `start_bot.bat ids`）随时改账号。
+6. 游戏里用主人账号发：`YourBotAccount 在吗`（把 `YourBotAccount` 换成你填的 SELF 账号名），2 秒内应看到 `YourBotAccount: ...` 回复。
 
 ---
 
 ## 6. 日常使用
 
-### 6.1 `start_bot1.bat` 控制台
+### 6.1 `start_bot.bat` 控制台
 
 | 菜单 | 作用 |
 |---|---|
 | 1 启动 | 前台运行代理，实时显示日志；重复启动会自动顶掉旧代理（单实例） |
-| 2 停止 | 按 `bot1_agent.pid` 结束进程 |
-| 3 日志 | 显示 `bot1_agent.log` 最近 25 行 |
+| 2 停止 | 按 `bot_agent.pid` 结束进程 |
+| 3 日志 | 显示 `bot_agent.log` 最近 25 行 |
 | 4 自检 | 连 MCP + DeepSeek 跑一轮只读工具循环，**不发任何聊天** |
 | 5 状态 | 查看代理是否运行、pid，以及当前桥接目标（pid/user/gameDir） |
 | 6 切换进程 | 不关闭代理，重新选择一个正在运行的 MC 进程作为桥接目标（见 §6.4） |
+| 7 修改账号 | 修改 `bot_agent.mjs` 的 `OWNER` / `SELF`（显示当前值；直接回车 = 保持原值） |
 
-也支持命令行：`start_bot1.bat run | stop | status | log | test`（可用来建桌面快捷方式）。
+- 首次打开菜单前若检测到 `OWNER` / `SELF` 为空或仍是占位符（`YourMainAccount` / `YourBotAccount` 等），会**强制要求先输入**两个账号并写回 `bot_agent.mjs`，之后才显示菜单；`start_bot.bat run` 也会做同样检查。
+- 账号由 `bot_ids.mjs` 校验并写入：需为 3~16 位字母/数字/下划线、不能是占位符、`OWNER` 与 `SELF` 不能相同；写入时还会把系统提示词里的占位账号名一并替换成真实账号。
+
+也支持命令行：`start_bot.bat run | stop | status | log | test | ids`（可用来建桌面快捷方式）。
 **注意**：代理必须保持运行（窗口别关）；游戏没开也没关系，代理会自己等，桥接出现后自动接上；游戏重启后需重新 `/login`（代理不负责登录，除非有人帮它发 `/login`）。
 
 ### 6.2 游戏内用法（主人 `YourMainAccount`）
 
-发以 `bot1` 开头/包含 `bot1` 的消息即可，例如：
+发含小号名字（`SELF`，即唤醒词）的公屏消息即可，例如（以下 `YourBotAccount` 均为 SELF 账号名）：
 
-- `bot1 在吗` / `bot1 状态` / `bot1 周围` / `bot1 背包`（模型会调工具查了再答）
-- `bot1 来 810 104 123553`（navigate_to 寻路；太远会自动拆段或如实说没找到路）
-- `bot1 去别的箱子找找那本书`（surroundings 找箱子 → open_container → container_transfer，找不到会如实说翻过哪些）
-- `bot1 把快捷栏里的骨头和剑丢出来`（select_hotbar_slot + drop_held_item）
-- `bot1 把这些胡萝卜收了再补种回去`（break_block + select_hotbar_slot + use_item/place_block）
-- `bot1 用 /tpa YourMainAccount 向我发起传送`（send_chat 发 `/` 开头内容，以玩家身份执行指令）
-- `bot1 把金锭全做成金块`（get_recipes + craft_item）
-- 其他闲聊（`bot1 跟大家打个招呼吧`）→ DeepSeek 口语回复，≤60 字
+- `YourBotAccount 在吗` / `YourBotAccount 状态` / `YourBotAccount 周围` / `YourBotAccount 背包`（模型会调工具查了再答）
+- `YourBotAccount 来 810 104 123553`（navigate_to 寻路；太远会自动拆段或如实说没找到路）
+- `YourBotAccount 去别的箱子找找那本书`（surroundings 找箱子 → open_container → container_transfer，找不到会如实说翻过哪些）
+- `YourBotAccount 把快捷栏里的骨头和剑丢出来`（select_hotbar_slot + drop_held_item）
+- `YourBotAccount 把这些胡萝卜收了再补种回去`（break_block + select_hotbar_slot + use_item/place_block）
+- `YourBotAccount 用 /tpa YourMainAccount 向我发起传送`（send_chat 发 `/` 开头内容，以玩家身份执行指令）
+- `YourBotAccount 把金锭全做成金块`（get_recipes + craft_item）
+- 其他闲聊（`YourBotAccount 跟大家打个招呼吧`）→ DeepSeek 口语回复，≤60 字
 
-私聊 `/msg YourBotAccount bot1 ...` 也会触发，代理会用 `/msg YourMainAccount ...` 回你。
+私聊 `/msg YourBotAccount 在吗` 直接触发（私聊本身就是发给小号的，不需要再叫名字），代理会用 `/msg YourMainAccount ...` 回你。
 
 ### 6.3 权限与冷却
 
-- 触发词：`bot1`（正则不区分大小写）；**只认带 `bot1` 的消息**。
+- 唤醒词：`SELF` 账号名（代码里 `TRIGGER = SELF`，不区分大小写，需是独立的名字）；公屏消息里叫到小号名字才唤醒；发给小号的私聊直接唤醒。
 - 主人 `YourMainAccount`：全工具（41 个白名单工具 + 2 个合成工具 `wait`/`wait_navigation`）。
 - 其他玩家：只走纯聊天（无工具、≤20 字、不透露主人信息、不答应办事）。
 - 冷却：全局 2 秒；每个非主人玩家 12 秒；回复自己（`YourBotAccount:` 开头）的消息会被忽略，防自问自答。
@@ -133,14 +138,14 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
 
 ### 6.4 多实例与切换桥接进程
 
-**启动时自动选进程**（菜单 1 / `start_bot1.bat run` 会先跑 `select_mc.mjs select`）：
+**启动时自动选进程**（菜单 1 / `start_bot.bat run` 会先跑 `select_mc.mjs select`）：
 1. 自动枚举正在运行的 `java.exe/javaw.exe` 里的 Minecraft 进程（从命令行解析 `--username`、`--gameDir`，列出 `user / pid / dir`，并标出 `mcpfabric 桥接在线`）；
 2. 找到 0 个 → 要求输入**版本文件夹路径**（实例目录，即 `mods` 所在目录）；找到 1 个 → 自动选中；找到多个 → 列出编号让你选（提供登录 userName 和 processPID）；
 3. 检查 `<实例>\mods\` 是否有 `mcpfabric-*.jar`：有就提示 OK；**没有则拒绝搭建桥接**（不自动拷贝、不分发模组），提示去 Modrinth / GitHub Releases 下载与该 MC 版本匹配的 jar 放进 `mods\` 并重启游戏，然后退出（不写目标、不启动/不切换）；
-4. 模组就绪后把选择写入 `bot1_target.json`，然后进入正常启动流程。代理用 `MCPFABRIC_INSTANCE=<pid>` 启动 MCP 子进程，桥接 RPC 读取 `~/.mcpfabric/bridges/<pid>.json`。
+4. 模组就绪后把选择写入 `bot_target.json`，然后进入正常启动流程。代理用 `MCPFABRIC_INSTANCE=<pid>` 启动 MCP 子进程，桥接 RPC 读取 `~/.mcpfabric/bridges/<pid>.json`。
 
-**运行中切换**（菜单 6 / `start_bot1.bat switch`，或直接 `node select_mc.mjs switch`）：
-- 重新选一个运行中的 MC 进程（流程同上），写入新的 `bot1_target.json`（`updatedAt` 变化）；
+**运行中切换**（菜单 6 / `start_bot.bat switch`，或直接 `node select_mc.mjs switch`）：
+- 重新选一个运行中的 MC 进程（流程同上），写入新的 `bot_target.json`（`updatedAt` 变化）；
 - 代理每 1.5 秒检查目标文件，发现变化会**自动重绑**：关闭旧 MCP 子进程 → 用新 pid 重新拉起 → 重置聊天基线（避免拿旧游戏的聊天 id 去比新游戏）→ 继续工作，**无需关闭代理**。日志会出现 `target changed -> ... re-binding` 与新的 `mcp connected`。
 - 被调用的脚本/非交互环境下（stdin 非 TTY），有多个进程时自动沿用当前目标或唯一带桥接的进程，不会卡在输入。
 
@@ -181,13 +186,13 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
 
 > 改完配置需**重启游戏实例**才生效（模组启动时读取）。
 
-### 7.3 `bot1_agent.mjs` 顶部常量（改完重启代理生效）
+### 7.3 `bot_agent.mjs` 顶部常量（改完重启代理生效）
 
 | 常量 | 当前值 | 说明 |
 |---|---|---|
-| `TRIGGER` | `"bot1"` | 触发词（不区分大小写） |
+| `TRIGGER` | `= SELF` | 唤醒词，直接等于小号账号名（改 `SELF` 即改唤醒词，无需单独配置） |
 | `OWNER` | `"YourMainAccount"` | 主人账号（唯一能触发工具的人） |
-| `SELF` | `"YourBotAccount"` | 小号账号（忽略自己的消息） |
+| `SELF` | `"YourBotAccount"` | 小号账号（忽略自己的消息；同时作为公屏唤醒词） |
 | `POLL_MS` | `1500` | 聊天轮询间隔 |
 | `GLOBAL_COOLDOWN_MS` / `USER_COOLDOWN_MS` | `2000` / `12000` | 冷却 |
 | `MAX_TOOL_ROUNDS` | `40` | 单次任务工具轮数上限（另有 200 秒总时限） |
@@ -217,15 +222,15 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
 
 | 想做的事 | 可以这样说 |
 |---|---|
-| 查询 | `bot1 状态` / `bot1 周围` / `bot1 背包` |
-| 寻路 | `bot1 来 789 104 123342`（目标选旁边空气格；太远分段） |
-| 找东西 | `bot1 去别的箱子找找那本书` |
-| 取放物品 | `bot1 把快捷栏里的骨头和剑丢出来` |
-| 耕种 | `bot1 把这些胡萝卜收了，再补种回去` |
-| 合成 | `bot1 把金锭全部做成金块` |
-| 发指令 | `bot1 用 /tpa YourMainAccount 向我发起传送` |
-| 闲聊 | `bot1 跟大家打个招呼吧` |
-| 非主人闲聊 | 任何玩家发含 `bot1` 的话（自动短回，不做动作） |
+| 查询 | `bot 状态` / `bot 周围` / `bot 背包` |
+| 寻路 | `bot 来 789 104 123342`（目标选旁边空气格；太远分段） |
+| 找东西 | `bot 去别的箱子找找那本书` |
+| 取放物品 | `bot 把快捷栏里的骨头和剑丢出来` |
+| 耕种 | `bot 把这些胡萝卜收了，再补种回去` |
+| 合成 | `bot 把金锭全部做成金块` |
+| 发指令 | `bot 用 /tpa YourMainAccount 向我发起传送` |
+| 闲聊 | `bot 跟大家打个招呼吧` |
+| 非主人闲聊 | 任何玩家发含小号名字（SELF）的话（自动短回，不做动作） |
 
 ---
 
@@ -243,9 +248,9 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
 | 8 | 之前测别的模组启动崩溃：`BaritoneDiagonalCornerToleranceMixin ... MovementDiagonal was not found` | `core_companion`（Core Companion）与 Baritone 冲突/残留 | 测本代理时把 `core_companion` 移出 `mods/`；本代理不需要 Baritone |
 | 9 | 游戏窗口没焦点时 `set_movement` 好像没用 | 其实是 GUI（暂停菜单/箱子界面）挡着；无 GUI 时失焦也能动（实测 0.6s 走 1.07 格） | 同 #1/#5 |
 | 10 | 重复 `fabric-language-kotlin` 包 | 同文件两个命名 | 保留 `...+kotlin.2.5.0.jar`，另一份已移到 `mods-backup\` |
-| 11 | 代理“运行中”却突然显示未运行 | 后台任务被终止（关窗口/结束进程/宿主会话结束） | 直接双击 `start_bot1.bat` 选 1 启动即可独立运行；用 `status` 确认 |
+| 11 | 代理“运行中”却突然显示未运行 | 后台任务被终止（关窗口/结束进程/宿主会话结束） | 直接双击 `start_bot.bat` 选 1 启动即可独立运行；用 `status` 确认 |
 
-**排障入口**：`bot1_agent.log`（每次触发、工具调用与结果、错误都在里面）；`node mc-bridge.mjs info.status` / `screen.get` / `chat.getRecent '{"limit":5}'` 可直接探桥；`start_bot1.bat test` 做端到端自检。
+**排障入口**：`bot_agent.log`（每次触发、工具调用与结果、错误都在里面）；`node mc-bridge.mjs info.status` / `screen.get` / `chat.getRecent '{"limit":5}'` 可直接探桥；`start_bot.bat test` 做端到端自检。
 
 ---
 
@@ -268,9 +273,9 @@ DeepSeek API（baseUrl=https://api.deepseek.com，model=deepseek-flash，关闭�
 - [ ] `options.txt`：`pauseOnLostFocus:false`
 - [ ] `npx -y mcpfabric-mcp-server` 至少跑过一次（缓存存在）
 - [ ] 小号已进服务器并 `/login` 成功（能正常移动、聊天）
-- [ ] 双击 `start_bot1.bat` → 选 4 自检通过 → 选 1 启动
-- [ ] 游戏里 `bot1 在吗` / `bot1 状态` 能收到 `YourBotAccount:` 回复
+- [ ] 双击 `start_bot.bat` → 选 4 自检通过 → 选 1 启动
+- [ ] 游戏里 `YourBotAccount 在吗` / `YourBotAccount 状态`（叫小号名字）能收到 `YourBotAccount:` 回复
 
 ---
 
-*文档结束。如需调整触发词、主人账号、工具白名单、轮次上限，改 `bot1_agent.mjs` 顶部常量或 `OWNER_SYS` 后重启代理即可。*
+*文档结束。如需调整主人账号/小号账号（唤醒词随 `SELF` 自动变化）、工具白名单、轮次上限，改 `bot_agent.mjs` 顶部常量或 `OWNER_SYS` 后重启代理即可。*

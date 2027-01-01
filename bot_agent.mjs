@@ -1,6 +1,6 @@
-// bot1 Agent: 守望 MC 聊天 -> 触发后经 MCP 调用 mcpfabric 工具 -> DeepSeek 生成回复/执行动作 -> 发回游戏
-// 用法: node bot1_agent.mjs          （正式）
-//       node bot1_agent.mjs --selftest  （自测：连 MCP + 用主人身份跑一次 DeepSeek 工具循环，不发送任何聊天）
+// bot Agent: 守望 MC 聊天 -> 触发后经 MCP 调用 mcpfabric 工具 -> DeepSeek 生成回复/执行动作 -> 发回游戏
+// 用法: node bot_agent.mjs          （正式）
+//       node bot_agent.mjs --selftest  （自测：连 MCP + 用主人身份跑一次 DeepSeek 工具循环，不发送任何聊天）
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -8,14 +8,14 @@ import { spawn } from "node:child_process";
 const HOME = process.env.USERPROFILE || process.env.HOME || ".";
 const BRIDGE = path.join(HOME, ".mcpfabric", "bridge.json");
 const DIR = import.meta.dirname;
-const STATE_FILE = path.join(DIR, "bot1_agent_state.json");
-const LOG_FILE = path.join(DIR, "bot1_agent.log");
+const STATE_FILE = path.join(DIR, "bot_agent_state.json");
+const LOG_FILE = path.join(DIR, "bot_agent.log");
 const LLM_FILE = path.join(DIR, "llm_config.json");
-const TARGET_FILE = path.join(DIR, "bot1_target.json");
+const TARGET_FILE = path.join(DIR, "bot_target.json");
 
-const TRIGGER = "bot1";
 const OWNER = "YourMainAccount";
 const SELF = "YourBotAccount";
+const TRIGGER = SELF;   // 唤醒词 = 小号账号名（SELF）；聊天里叫到这个 ID 即唤醒
 const POLL_MS = 1500;
 const GLOBAL_COOLDOWN_MS = 2000;
 const USER_COOLDOWN_MS = 12000;
@@ -42,7 +42,7 @@ function log(...a) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---------- 目标游戏进程（bot1_target.json，由 select_mc.mjs 写入；没有则默认跟随最后启动的游戏） ----------
+// ---------- 目标游戏进程（bot_target.json，由 select_mc.mjs 写入；没有则默认跟随最后启动的游戏） ----------
 function readTarget() { try { const t = JSON.parse(fs.readFileSync(TARGET_FILE, "utf8")); return (t && typeof t === "object") ? t : null; } catch { return null; } }
 function targetKey() { const t = readTarget(); return t ? `${t.updatedAt || ""}|${t.pid || ""}|${t.gameDir || ""}` : ""; }
 function targetSummary() { const t = readTarget(); return t ? `pid=${t.pid || "-"} user=${t.user || "-"} dir=${t.gameDir || "-"}` : "默认(bridge.json)"; }
@@ -69,21 +69,64 @@ async function rpc(method, params = {}) {
 }
 
 // ---------- 极简 MCP stdio 客户端 ----------
+const MCP_PKG_REL = path.join("node_modules", "mcpfabric-mcp-server", "dist", "index.js");
 function findMcpServerEntry() {
-  // 1) 优先用随包携带的 MCP server（runtime/mcp）
-  const bundled = path.join(DIR, "runtime", "mcp", "node_modules", "mcpfabric-mcp-server", "dist", "index.js");
-  if (fs.existsSync(bundled)) return bundled;
-  // 2) 回退到 npx 缓存
-  const base = path.join(process.env.LOCALAPPDATA || path.join(HOME, "AppData", "Local"), "npm-cache", "_npx");
-  let best = null, bestT = 0;
-  try {
-    for (const d of fs.readdirSync(base)) {
-      const p = path.join(base, d, "node_modules", "mcpfabric-mcp-server", "dist", "index.js");
-      try { const st = fs.statSync(p); if (st.mtimeMs > bestT) { bestT = st.mtimeMs; best = p; } } catch {}
+  const searched = [];
+  const check = (p) => {
+    if (!p) return null;
+    const abs = path.resolve(p);
+    if (searched.includes(abs)) return null;
+    searched.push(abs);
+    try { return fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
+  };
+  // 0) 环境变量显式指定：入口 js 文件，或包目录 / node_modules 目录
+  const env = process.env.MCPFABRIC_SERVER_ENTRY;
+  if (env) {
+    for (const p of [env, path.join(env, "dist", "index.js"), path.join(env, "mcpfabric-mcp-server", "dist", "index.js"), path.join(env, MCP_PKG_REL)]) {
+      const hit = check(p); if (hit) return hit;
     }
-  } catch {}
-  if (!best) throw new Error("mcpfabric-mcp-server not found in npx cache; run: npx -y mcpfabric-mcp-server");
-  return best;
+  }
+  // 1) 项目内 runtime/mcp 或 node_modules（随交接包携带 / 手动 npm i）
+  for (const p of [
+    path.join(DIR, "runtime", "mcp", MCP_PKG_REL),
+    path.join(DIR, MCP_PKG_REL),
+    path.join(DIR, "runtime", "mcp", "mcpfabric-mcp-server", "dist", "index.js"),
+  ]) { const hit = check(p); if (hit) return hit; }
+  // 2) 全局安装（npm i -g）：node 同级的 node_modules 及常见 prefix
+  const exeDir = path.dirname(process.execPath);
+  const globalDirs = [
+    process.env.npm_config_prefix,
+    path.join(exeDir, "node_modules"),
+    path.join(exeDir, "..", "lib", "node_modules"),
+    process.env.APPDATA ? path.join(process.env.APPDATA, "npm", "node_modules") : null,
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "npm", "node_modules") : null,
+  ].filter(Boolean);
+  for (const d of globalDirs) { const hit = check(path.join(d, "mcpfabric-mcp-server", "dist", "index.js")); if (hit) return hit; }
+  // 3) npx 缓存：不写死 LOCALAPPDATA，逐个候选根目录扫描 _npx（取最新的一份）
+  const cacheRoots = [
+    process.env.npm_config_cache,
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "npm-cache") : null,
+    process.env.APPDATA ? path.join(process.env.APPDATA, "npm-cache") : null,
+    HOME ? path.join(HOME, "AppData", "Local", "npm-cache") : null,
+    HOME ? path.join(HOME, ".npm") : null,
+    path.join(exeDir, "..", "npm-cache"),
+  ].filter(Boolean);
+  let best = null, bestT = 0;
+  for (const root of cacheRoots) {
+    const npx = path.join(root, "_npx");
+    let names = [];
+    try { names = fs.readdirSync(npx); } catch { continue; }
+    for (const d of names) {
+      const p = path.join(npx, d, MCP_PKG_REL);
+      try { const st = fs.statSync(p); if (st.isFile() && st.mtimeMs > bestT) { bestT = st.mtimeMs; best = p; } } catch {}
+    }
+  }
+  if (best) return best;
+  throw new Error(
+    "mcpfabric-mcp-server not found. 已查找: " + searched.join(" | ") +
+    " ; npx 缓存: " + cacheRoots.join(" | ") +
+    "。解决: 把交接包 runtime/mcp 放到 " + path.join(DIR, "runtime") + " 下，或执行 npx -y mcpfabric-mcp-server，或设置 MCPFABRIC_SERVER_ENTRY 指向 dist/index.js"
+  );
 }
 
 class McpClient {
@@ -113,7 +156,7 @@ class McpClient {
     this.proc.stderr.setEncoding("utf8");
     this.proc.stderr.on("data", () => {});
     this.proc.on("exit", (c) => { for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error("mcp exited " + c)); } this.pending.clear(); this.proc = null; });
-    await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "bot1-agent", version: "1.0" } });
+    await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "bot-agent", version: "1.0" } });
     this.notify("notifications/initialized", {});
     const tl = await this.request("tools/list", {});
     this.tools = tl.tools || [];
@@ -175,7 +218,7 @@ async function callDeepSeek(messages, opts = {}) {
 
 function stateContextSync() { return ""; }
 
-const OWNER_SYS = `你是 bot1，在 Minecraft 多人服务器里用玩家账号 YourBotAccount 活动的 AI 搭子，主人是玩家 YourMainAccount，现在在公屏/私聊里跟主人对话。
+const OWNER_SYS = `你是 bot，在 Minecraft 多人服务器里用玩家账号 YourBotAccount 活动的 AI 搭子，主人是玩家 YourMainAccount，现在在公屏/私聊里跟主人对话。
 你可以调用工具：查看自己状态与背包、观察周围(describe_scene/observe/surroundings)、移动(set_movement/look_at/jump/navigate_to/stop_navigation)、交互(break_block/place_block/use_item/attack_entity/use_entity/select_hotbar_slot/open_container/container_transfer 等)。
 规则：
 1) 主人要求做动作时，必须真的调用工具去做，做完再简短汇报。回复用自然口语中文、一行、60 字以内，不要动作描写，不要提自己是 AI 或模型。
@@ -191,7 +234,7 @@ const OWNER_SYS = `你是 bot1，在 Minecraft 多人服务器里用玩家账号
 10) 发完 send_chat 后就直接收尾或等主人下一条消息，不要反复调用 get_recent_chat 轮询回复（那会白烧轮次）；确实需要确认时最多查一次。
 只输出要发到游戏里的最终回复内容。`;
 
-const GUEST_SYS = `你是 bot1，Minecraft 服务器里玩家 YourBotAccount 的 AI 搭子。现在有别的玩家（不是主人 YourMainAccount）在叫你。
+const GUEST_SYS = `你是 bot，Minecraft 服务器里玩家 YourBotAccount 的 AI 搭子。现在有别的玩家（不是主人 YourMainAccount）在叫你。
 你只能用一两句话简短回应（20 字以内），友好但克制；不要做任何动作，不要答应帮忙做事，不要透露关于主人或账号的任何信息。不要提自己是 AI。只输出回复正文。`;
 
 function pickTools(tools) {
@@ -289,11 +332,21 @@ async function runGuestReply(userText, sender) {
 }
 
 // ---------- 聊天监听 ----------
+// 私聊文本识别（各服务端/客户端格式不一）
+function isWhisperText(text) {
+  const selfRe = escapeRe(SELF);
+  return /悄悄|私聊|私信|whisper/i.test(text) ||
+    new RegExp(`^\\s*\\[\\s*[A-Za-z0-9_]{3,16}\\s*(?:->|→)\\s*(?:me|你|我|${selfRe})\\s*\\]`, "i").test(text);
+}
+
 function parseSender(text) {
+  // 私聊（mcpfabric 常见格式）: "[YourMainAccount -> me] 内容"（me 也可能是 你 / 小号ID）
+  let m = text.match(new RegExp(`^\\s*\\[\\s*([A-Za-z0-9_]{3,16})\\s*(?:->|→)\\s*(?:me|你|我|${escapeRe(SELF)})\\s*\\]\\s*(.*)$`, "i"));
+  if (m) return { sender: m[1], body: m[2].trim() };
   // 公屏: "前缀 玩家名: 消息" 或 "玩家名: 消息"
-  let m = text.match(/(?:^|\s)([A-Za-z0-9_]{3,16})\s*[:：]\s*/);
+  m = text.match(/(?:^|\s)([A-Za-z0-9_]{3,16})\s*[:：]\s*/);
   if (m) return { sender: m[1], body: text.slice(m.index + m[0].length).trim() };
-  // 私聊: "YourMainAccount悄悄地对你说：xxx" / "YourMainAccount 悄悄地说: xxx"
+  // 其它私聊格式: "YourMainAccount悄悄地对你说：xxx" / "YourMainAccount 悄悄地说: xxx"
   m = text.match(/(?:^|\s)([A-Za-z0-9_]{3,16})\s*(?:悄悄|私聊|whisper)/i);
   if (m) {
     const idx = text.search(/[:：]\s*/);
@@ -310,17 +363,24 @@ function isPromiseReply(t) {
   return /(我(再|去|先|这就|马上|现在|回头|待会|等会|接着)[^。！？\n]{0,16}(看看|找找|翻翻|查查|搜搜|瞅瞅|瞧瞧|转转|找|翻)|等我|稍等|等下|一会儿|待会儿|我这就去|我马上|马上回来|马上就去|稍后)/.test(t);
 }
 
+function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+// 唤醒词匹配：独立的账号名（前后不能紧挨字母/数字/下划线），可带 @ 前缀
+const wakeWordRe = () => new RegExp("(?<![A-Za-z0-9_])@?" + escapeRe(TRIGGER) + "(?![A-Za-z0-9_])", "i");
+const stripWake = (s) => s.replace(new RegExp(wakeWordRe().source, "gi"), "").trim();
+
 async function handle(msg) {
   const text = (msg.data && msg.data.text) || "";
-  if (!new RegExp(TRIGGER, "i").test(text)) return;
   if (text.startsWith(SELF + ":")) return;
   const parsed = parseSender(text);
   if (!parsed) return;
   const { sender, body } = parsed;
   if (sender === SELF) return;
+  const isWhisper = isWhisperText(text);
+  // 唤醒：公屏消息里叫到小号账号名 SELF；发给小号的私聊直接唤醒
+  if (!isWhisper && !wakeWordRe().test(text)) return;
   if (sender === OWNER) {
     if (Date.now() - lastReplyGlobal < GLOBAL_COOLDOWN_MS) return;
-    const orig = body.replace(new RegExp("@?" + TRIGGER, "gi"), "").trim() || "（主人叫了你一声）";
+    const orig = stripWake(body) || "（主人叫了你一声）";
     let input = orig;
     let reply = "";
     let attempts = 0;
@@ -336,7 +396,6 @@ async function handle(msg) {
       }
       break;
     }
-    const isWhisper = /悄悄|私聊|whisper/i.test(text);
     const out = isWhisper ? `/msg ${sender} ${reply}` : reply;
     await rpc("chat.send", { message: out });
     lastReplyGlobal = Date.now();
@@ -346,11 +405,10 @@ async function handle(msg) {
     if (now - lastReplyGlobal < GLOBAL_COOLDOWN_MS) return;
     if (now - (lastReplyUser.get(sender) || 0) < USER_COOLDOWN_MS) return;
     lastReplyUser.set(sender, now);
-    const content = body.replace(new RegExp("@?" + TRIGGER, "gi"), "").trim();
+    const content = stripWake(body);
     let reply;
     try { reply = await runGuestReply(content, sender); }
     catch (e) { log(`guest error: ${e.message}`); reply = "嗯？"; }
-    const isWhisper = /悄悄|私聊|whisper/i.test(text);
     const out = isWhisper ? `/msg ${sender} ${reply}` : reply;
     await rpc("chat.send", { message: out });
     lastReplyGlobal = Date.now();
@@ -395,7 +453,7 @@ if (process.argv.includes("--selftest")) {
   })();
 } else {
   // 单实例：若已有旧代理在跑，先结束它，避免双份回复
-  const PID_FILE = path.join(DIR, "bot1_agent.pid");
+  const PID_FILE = path.join(DIR, "bot_agent.pid");
   try {
     const old = parseInt(fs.readFileSync(PID_FILE, "utf8").trim(), 10);
     if (old && old !== process.pid) { try { process.kill(old); log(`killed previous agent pid=${old}`); } catch {} }
@@ -405,7 +463,7 @@ if (process.argv.includes("--selftest")) {
   process.on("exit", cleanup);
   process.on("SIGINT", () => process.exit(0));
   process.on("SIGTERM", () => process.exit(0));
-  log(`bot1 agent booting (pid=${process.pid}), target ${targetSummary()}`);
+  log(`bot agent booting (pid=${process.pid}), target ${targetSummary()}`);
   let lastKey = targetKey();
   for (;;) {
     try {

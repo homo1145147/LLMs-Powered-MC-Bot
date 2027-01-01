@@ -1,0 +1,12 @@
+llm_config.json
+bot_agent.log
+bot_agent_state.json
+bot_agent.pid
+bot_target.json
+runtime/
+node_modules/
+dist/
+*.zip
+.DS_Store
+Thumbs.db
+mods/

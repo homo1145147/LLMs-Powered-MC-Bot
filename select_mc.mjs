@@ -1,4 +1,4 @@
-// select_mc.mjs — 选择/切换 bot1 代理要桥接的 Minecraft 进程
+// select_mc.mjs — 选择/切换 bot 代理要桥接的 Minecraft 进程
 // 用法: node select_mc.mjs select   启动前：自动搜索已运行的 MC 进程并选定目标
 //       node select_mc.mjs switch   运行中：切换目标（代理会自动重绑，无需关闭代理）
 //       node select_mc.mjs list     仅列出当前 MC 进程与目标
@@ -9,8 +9,8 @@ import readline from "node:readline";
 
 const DIR = import.meta.dirname;
 const HOME = process.env.USERPROFILE || process.env.HOME || ".";
-const TARGET_FILE = path.join(DIR, "bot1_target.json");
-const PID_FILE = path.join(DIR, "bot1_agent.pid");
+const TARGET_FILE = path.join(DIR, "bot_target.json");
+const PID_FILE = path.join(DIR, "bot_agent.pid");
 const MODE = (process.argv[2] || "select").toLowerCase();
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
