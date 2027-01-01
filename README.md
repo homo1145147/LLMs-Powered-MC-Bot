@@ -162,6 +162,14 @@ bot-agent-public/
 
 ## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE-MITNC)
+
+本项目同时适用 **MIT** 与 **MITNC-1.1**（整活叠加，两者一起生效）：
+
+- [MIT License](LICENSE)：普通 MIT，所有人都可免费使用、修改、分发、商用；
+- [MIT + No Capture License 1.1（MITNC-1.1）](LICENSE-MITNC)：在 MIT 基础上叠加“不向 Excluded Party 授权”的排除条款，针对一边拿公开内容训练、一边限制公众研究的 AI 实验室（`NC` = **No Capture**，不是 NonCommercial；普通商用、二改、转卖仍然随便）。
+
+两者同时生效：普通用户和项目照常享有 MIT 授予的全部权利，同时对 MITNC-1.1 定义的排除对象不授予任何权利（含文本与数据挖掘权）。严格法务上 MITNC-1.1 属于 source-available、和 OSI 开源定义存在冲突，这里只是整活叠加；如果要纯 OSI 合规使用，请只按 MIT 那份理解。
 
 > 如果随包分发 `runtime/mcp/`（含 `mcpfabric-mcp-server`），请保留其自带的 MIT 许可声明。
