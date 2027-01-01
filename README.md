@@ -162,4 +162,6 @@ bot-agent-public/
 
 ## License
 
-未指定。如需公开发布/二次分发，请自行补充 `LICENSE` 文件。
+本项目基于 [MIT License](LICENSE) 开源。
+
+> 如果随包分发 `runtime/mcp/`（含 `mcpfabric-mcp-server`），请保留其自带的 MIT 许可声明。
